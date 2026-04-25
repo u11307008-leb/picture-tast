@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>線上美術館 - 佈局修正版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .wall-transition { transition: transform 0.5s ease-in-out; }
+        .art-frame { 
+            transition: all 0.3s ease; 
+            cursor: pointer; 
+            border-width: 10px; 
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            max-height: 55vh; /* 確保畫作高度不會超出展牆 */
+            width: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* 固定比例，防止重疊 */
+        .portrait { aspect-ratio: 3 / 4; }
+        .landscape { aspect-ratio: 4 / 3; }
+
+        .frame-classic { border-color: #3d2b1f; border-style: solid; }
+        .frame-gold { border-color: #d4af37; border-style: double; }
+        .frame-modern { border-color: #1a1a1a; border-style: solid; }
+        .frame-none { border-width: 0; }
+
+        .edit-mode .editable { outline: 2px dashed #3b82f6; background: rgba(59, 130, 246, 0.1); }
+        .modal-bg { background: rgba(0, 0, 0, 0.95); }
+    </style>
+</head>
+<body class="bg-gray-200 overflow-hidden font-sans">
+
+    <!-- 導覽箭頭 -->
+    <button onclick="prevWall()" class="fixed left-4 top-1/2 -translate-y-1/2 z-30 bg-white/70 p-4 rounded-full hover:bg-white transition shadow-md">←</button>
+    <button onclick="nextWall()" class="fixed right-4 top-1/2 -translate-y-1/2 z-30 bg-white/70 p-4 rounded-full hover:bg-white transition shadow-md">→</button>
+
+    <!-- 編輯工具列 -->
+    <div id="editToolbar" class="fixed top-0 left-0 w-full z-50 bg-blue-700 text-white p-3 shadow-xl transform -translate-y-full transition-transform flex justify-between items-center px-10">
+        <div class="flex gap-6 items-center">
+            <span class="font-bold">🛠 編輯模式</span>
+            <div class="flex items-center gap-2">
+                <label>牆面背景色：</label>
+                <input type="color" id="wallColorPicker" onchange="updateWallColor(this.value)" class="h-8 w-12 cursor-pointer">
+            </div>
+        </div>
+        <button onclick="toggleEditMode()" class="bg-white text-blue-700 px-4 py-1 rounded font-bold uppercase text-sm">Close (F1)</button>
+    </div>
+
+    <!-- 美術館容器 -->
+    <div id="gallery" class="flex wall-transition h-screen">
+        <!-- JS 動態生成 -->
+    </div>
+
+    <!-- 放大燈箱 -->
+    <div id="modal" class="fixed inset-0 z-40 hidden flex items-center justify-center p-10 modal-bg">
+        <button onclick="closeModal()" class="absolute top-10 right-10 text-white text-4xl hover:text-gray-400 transition">✕</button>
+        <div class="flex w-full max-w-7xl h-[80vh] items-center gap-12">
+            <!-- 畫作 1/3 -->
+            <div class="w-1/3 h-full flex items-center justify-center">
+                <img id="modalImg" src="" class="max-h-full max-w-full object-contain shadow-2xl">
+            </div>
+            <!-- 介紹 1/2 -->
+            <div class="w-1/2 text-white overflow-y-auto max-h-full pr-6">
+                <h2 id="modalTitle" class="text-4xl font-bold mb-6 border-b border-gray-600 pb-4 tracking-wide"></h2>
+                <p id="modalDesc" class="text-xl leading-relaxed text-gray-300"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let wallsData = Array.from({length: 8}, () => ({ bgColor: '#ececec' }));
+        let artworks = Array.from({length: 20}, (_, i) => ({
+            id: i,
+            url: `https://picsum.photos/seed/${i+100}/800/1000`,
+            title: `典藏作品 ${i + 1}`,
+            desc: `這是一段關於藝術作品 ${i + 1} 的深度描述。透過這幅作品，我們可以看到藝術家如何運用色彩與空間的張力，在方寸之間營造出令人屏息的氛圍，並引發觀者對生命的重新省思。`,
+            orientation: i % 2 === 0 ? 'portrait' : 'landscape',
+            frameStyle: 'frame-classic'
+        }));
+
+        let currentWall = 0;
+        let isEditMode = false;
+
+        function initGallery() {
+            const gallery = document.getElementById('gallery');
+            gallery.innerHTML = '';
+            
+            for (let i = 0; i < 8; i++) {
+                const wall = document.createElement('div');
+                // 使用 flex-nowrap 並確保 px 足夠，防止擠壓
+                wall.className = 'min-w-full h-full flex items-center justify-around px-24 border-r border-gray-300 relative';
+                wall.style.backgroundColor = wallsData[i].bgColor;
+                
+                const startIdx = Math.floor(i * 2.5);
+                const endIdx = Math.floor((i + 1) * 2.5);
+                const wallArtworks = artworks.slice(startIdx, endIdx);
+
+                wallArtworks.forEach(art => {
+                    const artWrapper = document.createElement('div');
+                    // 關鍵：使用 flex-1 均分空間，並限制 max-width
+                    artWrapper.className = 'flex flex-col items-center justify-center flex-1 max-w-[40%]';
+                    
+                    const frameClass = art.orientation === 'portrait' ? 'portrait' : 'landscape';
+
+                    artWrapper.innerHTML = `
+                        <div class="art-frame bg-white overflow-hidden ${art.frameStyle} ${frameClass} mb-6" onclick="openModal(${art.id})">
+                            <img src="${art.url}" class="w-full h-full object-cover">
+                        </div>
+                        <div class="text-center w-full max-w-[280px]">
+                            <h3 class="text-xl font-bold mb-1 truncate editable" contenteditable="${isEditMode}" onblur="updateData(${art.id}, 'title', this.innerText)">${art.title}</h3>
+                            <p class="text-gray-500 text-xs line-clamp-3 editable" contenteditable="${isEditMode}" onblur="updateData(${art.id}, 'desc', this.innerText)">${art.desc}</p>
+                            
+                            ${isEditMode ? `
+                            <div class="mt-3 p-2 bg-white/80 rounded text-[10px] space-y-1 shadow-sm">
+                                <input type="text" value="${art.url}" onchange="updateData(${art.id}, 'url', this.value)" class="w-full border p-1" placeholder="URL">
+                                <div class="flex justify-between gap-1">
+                                    <button onclick="toggleOrientation(${art.id})" class="bg-blue-600 text-white px-2 py-1 rounded">切換比例</button>
+                                    <select onchange="updateData(${art.id}, 'frameStyle', this.value)" class="border rounded">
+                                        <option value="frame-classic" ${art.frameStyle==='frame-classic'?'selected':''}>木框</option>
+                                        <option value="frame-gold" ${art.frameStyle==='frame-gold'?'selected':''}>金框</option>
+                                        <option value="frame-modern" ${art.frameStyle==='frame-modern'?'selected':''}>黑框</option>
+                                        <option value="frame-none" ${art.frameStyle==='frame-none'?'selected':''}>無框</option>
+                                    </select>
+                                </div>
+                            </div>
+                            ` : ''}
+                        </div>
+                    `;
+                    wall.appendChild(artWrapper);
+                });
+                gallery.appendChild(wall);
+            }
+        }
+
+        function nextWall() { if(currentWall < 7) { currentWall++; updateWallPosition(); } }
+        function prevWall() { if(currentWall > 0) { currentWall--; updateWallPosition(); } }
+        function updateWallPosition() {
+            document.getElementById('gallery').style.transform = `translateX(-${currentWall * 100}%)`;
+        }
+
+        function openModal(id) {
+            if (isEditMode) return;
+            const art = artworks.find(a => a.id === id);
+            document.getElementById('modalImg').src = art.url;
+            document.getElementById('modalTitle').innerText = art.title;
+            document.getElementById('modalDesc').innerText = art.desc;
+            document.getElementById('modal').classList.remove('hidden');
+        }
+        function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'F1') {
+                e.preventDefault();
+                toggleEditMode();
+            }
+        });
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            document.body.classList.toggle('edit-mode', isEditMode);
+            const toolbar = document.getElementById('editToolbar');
+            toolbar.style.transform = isEditMode ? 'translateY(0)' : 'translateY(-100%)';
+            initGallery();
+        }
+
+        function updateData(id, field, value) {
+            const art = artworks.find(a => a.id === id);
+            art[field] = value;
+            if (field === 'frameStyle' || field === 'url') initGallery();
+        }
+
+        function toggleOrientation(id) {
+            const art = artworks.find(a => a.id === id);
+            art.orientation = art.orientation === 'portrait' ? 'landscape' : 'portrait';
+            initGallery();
+        }
+
+        function updateWallColor(color) {
+            wallsData[currentWall].bgColor = color;
+            initGallery();
+        }
+
+        initGallery();
+    </script>
+</body>
+</html>
